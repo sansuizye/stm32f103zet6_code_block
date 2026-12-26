@@ -1,0 +1,14 @@
+/build/
+/tools/
+/DebugConfig/
+*.uvguix.*
+*.uvoptx
+*.zip
+*.docx
+*.log
+__pycache__/
+.env
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

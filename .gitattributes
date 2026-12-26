@@ -1,0 +1,5 @@
+* text=auto
+*.ps1 text eol=crlf
+*.uvprojx text eol=crlf
+*.hex -text
+*.gif binary
