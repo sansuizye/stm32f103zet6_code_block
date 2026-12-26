@@ -1,8 +1,8 @@
 #include "board.h"
-#include "control.h"
-/* Only the UART ISR writes rx. Each downstream queue holds the newest complete frame. */
-static QueueHandle_t rx,reports;
-QueueHandle_t screens,commands;
+#include "session.h"
+/* Only the UART ISR writes rx. Keep keypad reports ordered, overwrite stale display snapshots. */
+static QueueHandle_t rx,reports,commands;
+QueueHandle_t screens;
 
 void fault(void){
     __disable_irq();
@@ -45,31 +45,31 @@ static void serial_task(void *arg){
         if(!n && b!=REPORT)continue;
         p[n++]=b;
         if(n==SIZE){
-            if(checksum(p,CHECK)==p[CHECK])xQueueOverwrite(reports,p);
+            if(checksum(p,CHECK)==p[CHECK])xQueueSend(reports,p,0);
             n=0;
         }
     }
 }
+#define TWO(t,i) ((t[i]-'0')*10+t[i+1]-'0')
 static void access_task(void *arg){
     (void)arg;
-    Lock state={0};
-    Snapshot s={0};
-    u8 seq=0;
+    Session session={0};
+    u8 frame[SIZE],cmd[RESPONSE]={0};
     TickType_t prev=xTaskGetTickCount();
     ms_t now=0;
+    cmd[SET_H]=TWO(__TIME__,0);
+    cmd[SET_M]=TWO(__TIME__,3);
+    cmd[SET_S]=TWO(__TIME__,6);
     for(;;){
-        xQueueReceive(reports,s.raw,portMAX_DELAY);
+        BaseType_t received=xQueueReceive(reports,frame,pdMS_TO_TICKS(10));
         TickType_t t=xTaskGetTickCount();
-        uint32_t dt=t-prev;prev=t;now+=dt;
-        /* Never resume an interrupted PIN entry or an earlier unlock. */
-        if(dt>300 || !(s.raw[VALID]&128) || s.raw[SEQ]!=(u8)(seq+1)){
-            clear_pin(&state);
-            if(state.mode==OPEN)state.mode=READY;
+        now+=(uint32_t)(t-prev);prev=t;
+        step(&session,now,received?frame:NULL,ACCESS_PIN);
+        if(received){
+            reply(&session.snap,cmd);
+            xQueueOverwrite(commands,cmd);
         }
-        seq=s.raw[SEQ];
-        if(s.animation<10)s.animation++;
-        process(&state,s.animation<10?0:s.raw[KEY],now,ACCESS_PIN,s.view);
-        xQueueOverwrite(screens,&s);
+        xQueueOverwrite(screens,&session.snap);
     }
 }
 static void output_task(void *arg){
@@ -77,7 +77,6 @@ static void output_task(void *arg){
     u8 r[RESPONSE];
     for(;;){
         xQueueReceive(commands,r,portMAX_DELAY);
-        r[END]=checksum(r,END);
         for(u8 i=0;i<RESPONSE;i++){
             while(!(SERIAL_PORT->SR&USART_SR_TXE)){}
             SERIAL_PORT->DR=r[i];
@@ -86,13 +85,12 @@ static void output_task(void *arg){
 }
 int main(void){
     clock_init();
-    rx=xQueueCreate(64,1);reports=xQueueCreate(1,SIZE);
+    rx=xQueueCreate(64,1);reports=xQueueCreate(4,SIZE);
     screens=xQueueCreate(1,sizeof(Snapshot));commands=xQueueCreate(1,RESPONSE);
     configASSERT(rx && reports && screens && commands);
-    xTaskCreate(serial_task,"Receive",256,NULL,4,NULL);
-    xTaskCreate(access_task,"Access",320,NULL,3,NULL);
-    xTaskCreate(screen,"Display",384,NULL,2,NULL);
-    xTaskCreate(output_task,"Transmit",256,NULL,1,NULL);
+    configASSERT(xTaskCreate(serial_task,"Receive",256,NULL,5,NULL)==pdPASS);
+    configASSERT(xTaskCreate(access_task,"Access",384,NULL,4,NULL)==pdPASS);
+    configASSERT(xTaskCreate(output_task,"Transmit",256,NULL,3,NULL)==pdPASS);
+    configASSERT(xTaskCreate(screen,"Display",512,NULL,1,NULL)==pdPASS);
     vTaskStartScheduler();fault();
 }
-

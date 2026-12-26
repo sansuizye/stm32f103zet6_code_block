@@ -15,7 +15,6 @@ __sbit __at(0xc4) COL1;
 #define CLK P1_7
 #define SDA P2_1
 #define SCL P2_0
-#define EN P1_2
 #define TX P2_2
 #define RX P2_4
 static __xdata u8 p[SIZE],r[RESPONSE];
@@ -33,15 +32,11 @@ static void delay(u16 n){
     u16 t=ticks();
     while((u16)(ticks()-t)<n){}
 }
-static void pause_ms(u16 n){
-    u16 t=now;
-    do{update();}while((u16)(now-t)<n);
-}
 static void latch(u8 sel,u8 v){
-    P2&=0x1f; P0=v; P2|=sel; P2&=0x1f; P2|=0x40; /* LCD PSB high */
+    P2&=0x1f; P0=v; P2|=sel; P2&=0x1f;
 }
 static void init(void){
-    EN=0; CE=0; CLK=0; TX=0;
+    CE=0; CLK=0; TX=0;
     latch(0xa0,0); latch(0x80,255); latch(0xc0,0); latch(0xe0,255);
     TMOD=0x15; TR1=1; TR0=1;
     S2CON=0x10; T2H=0xff; T2L=0xb8; AUXR=0x14;

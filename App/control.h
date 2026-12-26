@@ -1,3 +1,4 @@
+#pragma once
 #include "link.h"
 #include <string.h>
 typedef unsigned long long ms_t;
@@ -6,11 +7,11 @@ typedef struct {
     u8 n, failures, mode;
     ms_t until,last;
 } Lock;
-static void clear_pin(Lock *l){
+static inline void clear_pin(Lock *l){
     memset(l->digits,0,6);
     l->n=0;
 }
-static void process(Lock *l,u8 key,ms_t now,const char *pin,u8 *out){
+static inline void process(Lock *l,u8 key,ms_t now,const char *pin,u8 *out){
     if(now>=l->until) l->mode=READY;
     if(now-l->last>=15000) clear_pin(l);
     if(key && l->mode==READY){
@@ -32,5 +33,3 @@ static void process(Lock *l,u8 key,ms_t now,const char *pin,u8 *out){
     out[COUNT]=l->n;
     out[LEFT]=l->mode==READY?0:(u8)((l->until-now+999)/1000);
 }
-
-

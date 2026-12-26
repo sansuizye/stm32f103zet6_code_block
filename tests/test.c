@@ -1,12 +1,52 @@
 #include <assert.h>
 #include <stdio.h>
-#include "control.h"
+#include "panel.h"
 static Lock lock;
 static u8 v[5];
 static void feed(const char *s,ms_t now){
     do{process(&lock,*s,now,"123456",v);}while(*s && *++s);
 }
+static void integration(void){
+    Session s={0};
+    u8 p[SIZE]={REPORT,249},line[64],cmd[RESPONSE]={0};
+    assert(SIZE==16 && RESPONSE==7);
+    step(&s,0,NULL,"123456");
+    format_panel(&s.snap,line);
+    assert(!memcmp(line,"  SMART ACCESS",14));
+    step(&s,1200,NULL,"123456");
+    format_panel(&s.snap,line);
+    assert(!memcmp(line,"OFFLINE   LOCKED",16));
+    p[VALID]=128|ADC_OK|TEMP_OK;
+    p[LIGHT]=8;p[POT]=150;
+    p[TEMP]=0x85;p[TEMP+1]=255;
+    const char *events="129*3456#";
+    for(int i=0;i<9;i++){
+        p[SEQ]++;p[KEY]=events[i];
+        step(&s,1300+i*100,p,"123456");
+        reply(&s.snap,cmd);
+        assert(cmd[SEQ]==p[SEQ] && cmd[END]==checksum(cmd,END));
+        assert(cmd[ACTION]==(i==8));
+    }
+    format_panel(&s.snap,line);
+    assert(!memcmp(line,"UNLOCKED     05s",16));
+    assert(!memcmp(line+48,"LDR:008  POT:150",16));
+    assert(!memcmp(line+26,"-12.3C",6));
+    step(&s,2400,NULL,"123456");
+    assert(!s.snap.online && s.lock.mode==READY);
+    p[SEQ]++;p[KEY]=0;
+    step(&s,2500,p,"123456");
+    reply(&s.snap,cmd);
+    assert(!cmd[ACTION] && s.snap.online);
+    p[SEQ]++;p[KEY]='1';
+    step(&s,2600,p,"123456");assert(s.lock.n==1);
+    p[SEQ]+=2;
+    step(&s,2700,p,"123456");assert(!s.lock.n && !s.snap.online);
+    p[SEQ]++;p[VALID]=0;
+    step(&s,2800,p,"123456");assert(!s.lock.n && !s.snap.online);
+    puts("PASS: boot, offline, keypad, sequence wrap/gap, 7-byte reply, display, reconnect");
+}
 int main(void){
+    integration();
     feed("12*#",0);assert(v[COUNT]==1 && v[ACTION]==READY);
     feed("",15000);assert(!v[COUNT]);
     feed("1234567#",16000);assert(v[ACTION]==OPEN && v[LEFT]==5);

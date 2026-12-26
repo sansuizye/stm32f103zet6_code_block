@@ -1,6 +1,6 @@
 #include "board.h"
 #include "sensors.h"
-#include "display.h"
+
 
 /* UART2, 38400 8N1, Timer2 = 11059200/(4*72). */
 static u8 exchange(void){
@@ -25,7 +25,7 @@ static u8 exchange(void){
 void main(void){
     u16 last=0,opened=0;
     u8 online=0,relay=0,k;
-    init();lcd_init();display(0);
+    init();
     p[SYNC]=REPORT;rtc();
     for(;;){
         update();
@@ -43,6 +43,6 @@ void main(void){
         if(online && !(p[VALID]&RTC_OK) && r[SET_H]<24 && r[SET_M]<60 && r[SET_S]<60){
             set_clock();rtc();
         }
-        display(online);
+
     }
 }
