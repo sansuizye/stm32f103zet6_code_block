@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include "panel.h"
+#include "menu.h"
 static Lock lock;
 static u8 v[5];
 static void feed(const char *s,ms_t now){
@@ -47,6 +48,7 @@ static void integration(void){
 }
 int main(void){
     integration();
+    menus();
     feed("12*#",0);assert(v[COUNT]==1 && v[ACTION]==READY);
     feed("",15000);assert(!v[COUNT]);
     feed("1234567#",16000);assert(v[ACTION]==OPEN && v[LEFT]==5);
