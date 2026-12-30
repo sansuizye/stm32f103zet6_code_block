@@ -2,13 +2,29 @@
 
 玄武 STM32F103ZET6 运行 FreeRTOS，直接驱动外接 ST7920 LCD12864 并处理密码。CT107D 保留 51 芯片，扫描板载矩阵键盘、采集传感器并控制继电器。51 不保存密码，也不做身份判断。两板只交换串口数据，不并接 GPIO 总线。
 
-[Keil 工程](SmartLock.uvprojx) · [STM32 固件](Output/F103ZE.hex) · [CT107D 固件](Output/CT107D.hex) · [协议定义](Common/link.h)
+[Keil 工程](SmartLock.uvprojx) · [STM32 固件](Output/F103ZE.hex) · [CT107D 固件](Output/CT107D.hex) · [协议定义](Common/protocol.h)
 
-> **升级提醒**　本次菜单升级只改动 F103 固件。若 CT107D 已使用 A6 / 6A 帧头和 7 字节应答，单独更新 F103 即可。从早期 71 字节应答版升级或首次使用时，请同时烧录两份 HEX。
+> **分层版**　两端都已重新编译，接线、菜单操作和 A6 / 6A 协议保持不变。首次使用或从早期 71 字节应答版升级时，请同时烧录两份 HEX。原菜单版使用相同的 16 字节上报和 7 字节应答。
 
 **验证进度**　已完成两端编译、门禁逻辑测试、CRC 和 HEX 文件检查。实板通信、LCD 时序、继电器动作和传感器精度仍待验证。项目用于教学演示，请勿直接作为实际门禁使用。
 
-### 功能菜单
+## 分层架构与阅读顺序
+
+从 [主控入口](STM32_Master/Core/main.c) 或 [从机入口](CT107D_Slave/App/main.c) 开始阅读。Keil 工程保留在根目录，按层分组。两个目标共用协议源文件，分别编译和链接。业务函数的实现在 `.c` 文件中，头文件声明类型、接口和配置。
+
+| 层次 | 玄武主控 | CT107D 从机 |
+|---|---|---|
+| 启动 | [Core](STM32_Master/Core/) 配置 64 MHz 时钟、异常入口及 FreeRTOS 参数 | [main.c](CT107D_Slave/App/main.c) 初始化 GPIO、定时器和串口 |
+| 应用 | [App](STM32_Master/App/) 创建任务与队列，分配菜单按键，协调门禁、通信与显示 | [slave_control.c](CT107D_Slave/App/slave_control.c) 扫描按键，每约 100 ms 执行一轮采样和通信 |
+| 服务 | [Services](STM32_Master/Services/) 组帧、密码校验、限时锁定、传感器统计 | [Services](CT107D_Slave/Services/) 安排采样、检查应答、限制继电器吸合时长 |
+| 界面 | [UI](STM32_Master/UI/) 从状态快照生成 4 × 16 字节，包含启动、密码、菜单和各模块详情 | 无显示逻辑 |
+| 设备驱动 | [Drivers](STM32_Master/Drivers/) 封装 ST7920 指令、行地址和差异刷新 | [Drivers](CT107D_Slave/Drivers/) 分别驱动 DS1302、DS18B20、PCF8591、超声、NE555、键盘和继电器 |
+| 板级支持 | [BSP](STM32_Master/BSP/) 配置 USART1、LCD 引脚和延时，提供接收回调 | [BSP](CT107D_Slave/BSP/) 定义引脚、锁存器、T0/T1 计时计数和 UART2 |
+| 共享组件 | [Common](Common/) 定义传感器数据、帧编解码和 CRC-8 | 直接编译同一份 Common 源码 |
+
+**改动指南。** 换屏幕接线时改 [bsp_lcd_bus.c](STM32_Master/BSP/bsp_lcd_bus.c)，换屏幕控制器时适配 [drv_st7920.c](STM32_Master/Drivers/drv_st7920.c)。调整密码策略看 [lock_service.c](STM32_Master/Services/lock_service.c)，调整菜单按键看 [app_menu.c](STM32_Master/App/app_menu.c)，调整采样周期看 [sensor_service.c](CT107D_Slave/Services/sensor_service.c)。修改通信字段时两端一起更新 [protocol.c](Common/protocol.c)。
+
+## 功能菜单
 
 密码栏为空时，按 **S4（*）** 进入菜单，再按 **1～8** 直接选择功能。例如按 `* 3 9` 可查看开机以来的温度极值，再按 `0` 回到密码页。
 
@@ -35,7 +51,7 @@
 
 菜单为只读，60 秒无操作自动回首页。离线会退出菜单，开锁、密码错误提示或锁定期间不能进入菜单。统计值存在 F103 RAM 中，断线重连保留，复位清零。极值忽略无效采样。事件计数上限 9999，收帧上限 99999999。
 
-默认使用 ST7920 简体中文字库（GB2312）。若屏幕字库不匹配，待主控在线且密码栏为空后按 `* 9` 切换英文，本次运行内有效。调整文案时编辑 [App/labels.py](App/labels.py)，执行 `python App/labels.py` 生成 [App/labels.h](App/labels.h)，再重编译主控。每行最多 16 个 ASCII 字节或 8 个汉字。
+默认使用 ST7920 简体中文字库（GB2312）。若屏幕字库不匹配，待主控在线且密码栏为空后按 `* 9` 切换英文，本次运行内有效。调整文案时编辑 [STM32_Master/UI/labels.py](STM32_Master/UI/labels.py)，执行 `python STM32_Master/UI/labels.py` 生成 [STM32_Master/UI/labels.h](STM32_Master/UI/labels.h)，再重编译主控。每行最多 16 个 ASCII 字节或 8 个汉字。
 
 ### 门禁流程预览
 
@@ -60,7 +76,7 @@ sequenceDiagram
     Note over B: 应答超时或无效时释放继电器
 ```
 
-F103 通过串口中断接收字节，四个 FreeRTOS 任务用队列传递数据。开锁期间仍处理每次上报，通过截止时间判断何时恢复上锁。具体逻辑见 [门禁状态机](App/control.h) 和 [任务调度](App/main.c)。
+F103 通过串口中断接收字节，四个 FreeRTOS 任务用队列传递数据。开锁期间仍处理每次上报，通过截止时间判断何时恢复上锁。具体逻辑见 [门禁状态机](STM32_Master/Services/lock_service.c) 和 [任务调度](STM32_Master/App/app_tasks.c)。
 
 ## 1　先确认硬件
 
@@ -83,7 +99,7 @@ F103 通过串口中断接收字节，四个 FreeRTOS 任务用队列传递数�
 | P1-21 / PC3 | /RST | 低有效复位 |
 | GND | PSB | 串行模式，确认模块允许切换 |
 
-驱动见 [App/lcd.c](App/lcd.c)，采用 [ST7920 串行写入格式](https://www.digole.com/images/file/Digole_12864_LCD.pdf#page=20)。只写变化的行，显示任务独占接口。即使不接 51，主控也应先显示开机动画，再显示 OFFLINE LOCKED。
+驱动见 [STM32_Master/Drivers/drv_st7920.c](STM32_Master/Drivers/drv_st7920.c)，采用 [ST7920 串行写入格式](https://www.digole.com/images/file/Digole_12864_LCD.pdf#page=20)。只写变化的行，显示任务独占接口。即使不接 51，主控也应先显示开机动画，再显示 OFFLINE LOCKED。
 
 ### 玄武 P4 和 CT107D J10 连接
 
@@ -112,7 +128,7 @@ P3.4 用于 NE555，**不要按 S16–S19**。PCF8591 使用 P2.0/P2.1，LCD2 �
 1. STC-ISP 选择实际的 51 型号，设置 11.0592 MHz，加载 Output/CT107D.hex，通过 CT107D 自带 USB 下载口按提示冷启动。单独运行时 51 只发送传感器帧，继电器保持关闭。板载 CH340 接 UART1，不能代替两板间的 UART2。
 2. 玄武板通过 ST-Link / SWD 下载 Output/F103ZE.hex，BOOT0 置低，从 Flash 复位运行。也可以打开 SmartLock.uvprojx 在 Keil 中编译下载。
 3. 上电联通后约 1 秒进度条，随后第一行显示 PIN 输入状态，第二行时间、温度，第三行距离、频率，第四行光照和电位器的 ADC 原始值。无效数据为横线。若只重启 51，主控仍在运行，不会重新播放动画。
-4. 每次单击并松开一个键，建议按住约 150 ms。默认密码 **123456**，按 # 确认。有输入时星号退格。满 6 位后忽略更多数字。15 秒无输入清除，验证通过开锁约 5 秒，连续三次输错锁定 30 秒。修改 App/board.h 的 ACCESS_PIN 后重新编译主控，保持 6 位数字。
+4. 每次单击并松开一个键，建议按住约 150 ms。默认密码 **123456**，按 # 确认。有输入时星号退格。满 6 位后忽略更多数字。15 秒无输入清除，验证通过开锁约 5 秒，连续三次输错锁定 30 秒。修改 STM32_Master/App/app_config.h 的 ACCESS_PIN 后重新编译主控，保持 6 位数字。
 
 | 第一列 | 第二列 | 第三列 |
 |---|---|---|
@@ -126,21 +142,21 @@ P3.4 用于 NE555，**不要按 S16–S19**。PCF8591 使用 P2.0/P2.1，LCD2 �
 - 先看 LCD。空白先查 PSB、PC0～PC3、复位、模块对比度和电平转换。持续离线则检查共地、UART 交叉方向、J2 是否拔帽和 51 下载时钟。用逻辑分析仪按 38400、8N1 解码，先看 P1.1 上的 A6，再看 PA9 上的 6A。
 - 按 S7、S11、S15、S6、S10、S14、S12。检查星号、L10、继电器以及约 5 秒后释放。开锁时断开串口的一条信号线，51 在下一次通信超时后应释放继电器。再接回检查不会自行重开。失联保护依赖 51 仍在正常运行。
 - 旋转 Rb2 看 POT，遮挡 RD1 看 LDR，范围均为 0–255。旋转 Rb3 看频率，约每秒更新。T0 为 16 位计数，超过一个采样周期 65535 个脉冲会回卷。未接 NE555 时可能为 0 Hz。
-- DS18B20 首次有效结果约需 2 秒。DS1302 使用 24 小时制，有效读数会保留，停振或时间字段越界时用主控编译时刻初始化，不提供自动对时。时间有偏差可在 App/display.c 调整初值并按需初始化。
-- 超声波前放置平整硬板，在 20、50、100 cm 三点比对。发射约 40 kHz，距离由计时估算，未校准。现场偏差可在 Bridge/sensors.h 的 distance 中修正。未收到回波显示横线。
+- DS18B20 首次有效结果约需 2 秒。DS1302 使用 24 小时制，有效读数会保留，停振或时间字段越界时用主控编译时刻初始化，不提供自动对时。时间有偏差可在 STM32_Master/App/app_session.c 调整初值并按需初始化。
+- 超声波前放置平整硬板，在 20、50、100 cm 三点比对。发射约 40 kHz，距离由计时估算，未校准。现场偏差可在 CT107D_Slave/Drivers/drv_ultrasonic.c 的 distance_read 中修正。未收到回波显示横线。
 
-## 5　工程和协议
+## 5　任务调度与双机协议
 
-| 文件 | 职责 |
-|---|---|
-| App/main.c | 4 个 FreeRTOS 任务。Receive 收帧，Access 做密码和超时处理，Display 生成画面，Transmit 发送。rx 缓冲 64 字节，reports 按顺序保留最多 4 帧，screens 与 commands 各保留 1 项。任务优先级依次为 Receive 5、Access 4、Transmit 3、Display 1 |
-| App/control.h、App/session.h | 口令状态机、菜单按键分配、有效值统计、失联检测和应答生成 |
-| App/pages.h、App/labels.h | 双语目录、模块详情、进度条、历史极值 |
-| App/display.c、App/panel.h、App/lcd.c | 本地动画、4 行排版、ST7920 串行写入 |
-| Bridge/ct107d.c、board.h | 51 串口轮询、按键消抖、继电器超时保护 |
-| Bridge/sensors.h | RTC、单总线、超声波、计频和 I²C |
-| Common/link.h | 两端共用的字段偏移和 CRC-8/MAXIM |
-| FreeRTOS、CMSIS | 来自本机 STM32CubeF1 V1.8.6，内核 V10.3.1 |
+串口中断通过回调把字节送入 64 字节 FIFO，应用层封装 FreeRTOS 调用。接收任务复用 [组帧服务](STM32_Master/Services/protocol_service.c)，显示任务独占 LCD。只有 Access 修改门禁状态，显示与发送各自获得一份数据副本。
+
+| 任务 | 优先级 | 输入与输出 |
+|---|---:|---|
+| Receive | 5 | 取串口字节，间隔约 10 ms 超时清除半帧。校验通过的上报按顺序进入容量为 4 的队列。 |
+| Access | 4 | 有上报时立即处理，否则约每 10 ms 检查时间。生成应答和显示快照，两个输出队列各保留最新一项。 |
+| Transmit | 3 | 串口发送 7 字节应答，不等待屏幕刷新。 |
+| Display | 1 | 消费状态快照，渲染 64 字节内容，更新变化的行。两次刷新之间至少等待约 25 ms。 |
+
+从机使用定时轮询。超声波约 300 ms 更新一次，温度、时钟、频率、ADC 约 1 秒更新一次。DS18B20 先读上次转换再启动下一次。传感器无效标志不会覆盖历史极值。继电器连续收到开锁请求约 5.1 秒后，本地保护会撤销输出，须等请求解除才能重新吸合。
 
 51 约每 100 ms 发起一次交换，多字节字段低字节在前。CRC 初值 0，反射多项式 0x8C，覆盖末字节前的全部内容。
 
@@ -158,26 +174,36 @@ cd stm32f103zet6_code_block
 | 目标 | 工具与操作 |
 |---|---|
 | STM32F103ZET6 | Keil µVision 5、ARM Compiler 6.16 和 STM32F1xx_DFP 2.4.1。打开 [SmartLock.uvprojx](SmartLock.uvprojx) 并 Rebuild，产物为 `build/SmartLock.hex`。 |
-| CT107D | 安装 SDCC 4.4.0，将 `sdcc`、`packihx` 加入 PATH。入口为 [Bridge/ct107d.c](Bridge/ct107d.c)。 |
+| CT107D | 安装 SDCC 4.4.0，将 `sdcc`、`packihx` 加入 PATH。入口为 [CT107D_Slave/App/main.c](CT107D_Slave/App/main.c)。 |
 | 本地测试 | 安装 GCC 与 Python 3。无需连接开发板即可执行门禁状态机、CRC 和固件格式检查。 |
 
-Windows 下可运行以下脚本。编译器与本机缓存不随仓库分发。若本机安装路径不同，先调整 [build.ps1](build.ps1) 的 µVision 路径，并确保 GCC 在 PATH 中。
+在 Windows 的 PowerShell 中运行 [构建脚本](build.ps1)。默认编译两端。脚本会把从机各模块和 Common 分别编译为 `.rel` 再链接，使用 Keil 重新构建主控。只在 Keil 中点 Rebuild 时使用 `build/SmartLock.hex`，脚本会将结果同步到 `Output/`。
 
 ```powershell
 ./build.ps1
 ./tests.ps1
 ```
 
-只想验证仓库中已有的固件与逻辑，可直接执行 `./tests.ps1`。在 Linux 或 macOS 下也可运行以下命令。
+只构建单端或指定本机工具位置时可参考以下示例。将示例路径替换成实际安装目录。若 SDCC 和 packihx 已在 PATH 中，可省略 SdccBin。
 
-```sh
-mkdir -p build
-gcc -std=c99 -Wall -Wextra -IApp -ICommon tests/test.c -o build/test
-./build/test
-python3 tests/hex.py
+```powershell
+./build.ps1 -Target Master -Keil 'D:\Keil_v5\UV4\UV4.exe'
+./build.ps1 -Target Slave -SdccBin 'C:\SDCC\bin'
 ```
 
-[菜单测试](tests/menu.h) 检查导航、极值、无效读数、锁定隔离和自动返回。[门禁测试](tests/test.c) 覆盖退格、输入超时、自动上锁、连续输错、锁定恢复、断线重连、序号回卷与跳变、LCD 排版和 CRC 检错。[HEX 检查](tests/hex.py) 验证校验和、地址范围和中断向量。仅在 Keil 中编译时，请使用 `build/SmartLock.hex`，运行完整构建脚本才会同步到 `Output/`。
+### 无开发板回归测试
+
+在仓库根目录运行 `python tests/run.py`，Linux 或 macOS 可使用 `python3 tests/run.py`。可通过环境变量 CC 指定 C 编译器。该命令会编译主机测试程序并检查已生成的 HEX 文件，不能代替 Keil 和 SDCC 的固件编译。
+
+| 测试 | 覆盖内容 |
+|---|---|
+| [门禁](tests/test.c) 和 [菜单](tests/menu.h) | 密码、锁定、菜单导航、历史极值、序号回卷及断线重连 |
+| [服务与协议](tests/test_services.c) | 使用模拟读数验证采样周期、无效标志、RTC 初始化、串口半帧与误码处理、继电器计时回卷和重新使能 |
+| [LCD 驱动](tests/test_lcd.c) | 模拟 GPIO，检查 ST7920 命令和数据位序、四行地址、无变化不重写和单行刷新 |
+| [行为回放](tests/replay.c) | 与重构前版本 b823e5d 比较 24000 个模拟步骤，每步取 64 字节显示和 7 字节应答。测试脚本校验整段输出的 SHA-256。 |
+| [HEX](tests/hex.py) | 检查记录、校验和、地址范围、复位入口及主控中断向量 |
+
+回放使用固定的 RTC 初值。实际编译的主控 HEX 包含编译时间，重新构建时二进制可能不同。软件测试不覆盖真实引脚电平、单总线和 LCD 的硬件时序，实板验证步骤见第 4 节。
 
 ## 7　第三方组件
 
