@@ -6,6 +6,7 @@
 #include "relay_service.h"
 #include <string.h>
 void test_services(void);
+void test_alarm(void);
 void test_lcd(void);
 #include "menu.h"
 static Lock lock;
@@ -66,6 +67,7 @@ static void integration(void) {
 int main(void) {
     test_services();
     test_lcd();
+    test_alarm();
     integration();
     menus();
     feed("12*#", 0);

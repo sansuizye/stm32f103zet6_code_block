@@ -34,4 +34,8 @@
 #define UI_rx(en) ((en) ? "RX" : "\312\325\326\241")
 #define UI_lost(en) ((en) ? "Loss" : "\326\320\266\317")
 #define UI_seq(en) ((en) ? "Seq" : "\320\362\272\305")
+#define UI_hot(en) ((en) ? "HIGH TEMP" : "\316\302\266\310\263\254\317\336")
+#define UI_fault(en) ((en) ? "FAULT" : "\322\354\263\243")
+#define UI_noecho(en) ((en) ? "SONAR no echo" : "\262\342\276\340\316\336\273\330\262\250")
+#define UI_mute(en) ((en) ? "M" : "\276\262")
 #define UI_hint(en) ((en) ? "*Menu" : "*\262\313\265\245")

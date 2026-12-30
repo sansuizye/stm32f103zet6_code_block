@@ -4,9 +4,9 @@
 
 [Keil 工程](SmartLock.uvprojx) · [STM32 固件](Output/F103ZE.hex) · [CT107D 固件](Output/CT107D.hex) · [协议定义](Common/protocol.h)
 
-> **分层版**　两端都已重新编译，接线、菜单操作和 A6 / 6A 协议保持不变。首次使用或从早期 71 字节应答版升级时，请同时烧录两份 HEX。原菜单版使用相同的 16 字节上报和 7 字节应答。
+> **报警版**　从上一版分层工程升级只需烧录 F103ZE.hex。接线、菜单操作和 A6 / 6A 协议保持不变。首次使用或从早期 71 字节应答版升级时，请同时烧录两份 HEX。原菜单版使用相同的 16 字节上报和 7 字节应答。
 
-**验证进度**　已完成两端编译、门禁逻辑测试、CRC 和 HEX 文件检查。实板通信、LCD 时序、继电器动作和传感器精度仍待验证。项目用于教学演示，请勿直接作为实际门禁使用。
+**验证进度**　已完成两端编译、门禁逻辑测试、CRC 和 HEX 文件检查。实板声光报警、KEY0、通信、LCD 时序、继电器动作和传感器精度仍待验证。项目用于教学演示，请勿直接作为实际门禁使用。
 
 ## 分层架构与阅读顺序
 
@@ -15,11 +15,11 @@
 | 层次 | 玄武主控 | CT107D 从机 |
 |---|---|---|
 | 启动 | [Core](STM32_Master/Core/) 配置 64 MHz 时钟、异常入口及 FreeRTOS 参数 | [main.c](CT107D_Slave/App/main.c) 初始化 GPIO、定时器和串口 |
-| 应用 | [App](STM32_Master/App/) 创建任务与队列，分配菜单按键，协调门禁、通信与显示 | [slave_control.c](CT107D_Slave/App/slave_control.c) 扫描按键，每约 100 ms 执行一轮采样和通信 |
-| 服务 | [Services](STM32_Master/Services/) 组帧、密码校验、限时锁定、传感器统计 | [Services](CT107D_Slave/Services/) 安排采样、检查应答、限制继电器吸合时长 |
+| 应用 | [App](STM32_Master/App/) 创建任务与队列，分配菜单按键，协调门禁、报警、通信与显示 | [slave_control.c](CT107D_Slave/App/slave_control.c) 扫描按键，每约 100 ms 执行一轮采样和通信 |
+| 服务 | [Services](STM32_Master/Services/) 组帧、密码校验、限时锁定、传感器统计和报警判定 | [Services](CT107D_Slave/Services/) 安排采样、检查应答、限制继电器吸合时长 |
 | 界面 | [UI](STM32_Master/UI/) 从状态快照生成 4 × 16 字节，包含启动、密码、菜单和各模块详情 | 无显示逻辑 |
 | 设备驱动 | [Drivers](STM32_Master/Drivers/) 封装 ST7920 指令、行地址和差异刷新 | [Drivers](CT107D_Slave/Drivers/) 分别驱动 DS1302、DS18B20、PCF8591、超声、NE555、键盘和继电器 |
-| 板级支持 | [BSP](STM32_Master/BSP/) 配置 USART1、LCD 引脚和延时，提供接收回调 | [BSP](CT107D_Slave/BSP/) 定义引脚、锁存器、T0/T1 计时计数和 UART2 |
+| 板级支持 | [BSP](STM32_Master/BSP/) 配置 USART1、LCD、报警引脚和延时，提供接收回调 | [BSP](CT107D_Slave/BSP/) 定义引脚、锁存器、T0/T1 计时计数和 UART2 |
 | 共享组件 | [Common](Common/) 定义传感器数据、帧编解码和 CRC-8 | 直接编译同一份 Common 源码 |
 
 **改动指南。** 换屏幕接线时改 [bsp_lcd_bus.c](STM32_Master/BSP/bsp_lcd_bus.c)，换屏幕控制器时适配 [drv_st7920.c](STM32_Master/Drivers/drv_st7920.c)。调整密码策略看 [lock_service.c](STM32_Master/Services/lock_service.c)，调整菜单按键看 [app_menu.c](STM32_Master/App/app_menu.c)，调整采样周期看 [sensor_service.c](CT107D_Slave/Services/sensor_service.c)。修改通信字段时两端一起更新 [protocol.c](Common/protocol.c)。
@@ -76,7 +76,7 @@ sequenceDiagram
     Note over B: 应答超时或无效时释放继电器
 ```
 
-F103 通过串口中断接收字节，四个 FreeRTOS 任务用队列传递数据。开锁期间仍处理每次上报，通过截止时间判断何时恢复上锁。具体逻辑见 [门禁状态机](STM32_Master/Services/lock_service.c) 和 [任务调度](STM32_Master/App/app_tasks.c)。
+F103 通过串口中断接收字节，五个 FreeRTOS 任务通过队列、互斥量和二值信号量协作。开锁期间仍处理每次上报，通过截止时间判断何时恢复上锁。具体逻辑见 [门禁状态机](STM32_Master/Services/lock_service.c) 和 [任务调度](STM32_Master/App/app_tasks.c)。
 
 ## 1　先确认硬件
 
@@ -145,7 +145,28 @@ P3.4 用于 NE555，**不要按 S16–S19**。PCF8591 使用 P2.0/P2.1，LCD2 �
 - DS18B20 首次有效结果约需 2 秒。DS1302 使用 24 小时制，有效读数会保留，停振或时间字段越界时用主控编译时刻初始化，不提供自动对时。时间有偏差可在 STM32_Master/App/app_session.c 调整初值并按需初始化。
 - 超声波前放置平整硬板，在 20、50、100 cm 三点比对。发射约 40 kHz，距离由计时估算，未校准。现场偏差可在 CT107D_Slave/Drivers/drv_ultrasonic.c 的 distance_read 中修正。未收到回波显示横线。
 
+### 传感器异常与温度超限报警
+
+报警由玄武板处理，单独提示，不改变密码校验、开锁时长或继电器指令。首页末行每秒交替显示正常数据和报警，多项报警轮流显示。菜单和详情页保留原显示，声光提示继续工作。
+
+| 类型 | 触发与恢复 | 玄武板提示 |
+|---|---|---|
+| 传感器异常 | 在线时 DS1302、DS18B20、NE555 或 PCF8591 的有效位连续缺失满 3 秒，或超声波连续 5 秒无有效回波。各通道独立计时，收到有效值后对应提示消失。 | LED0（PB5）亮，每 3 秒短鸣一次 |
+| 温度超限 | 有效温度 ≥ 35.0 ℃ 触发，≤ 33.0 ℃ 解除。中间区域维持原状态，温度读数失效时保留已触发的高温报警。 | LED1（PE5）亮，每秒短鸣两次 |
+
+两项同时触发时两灯都亮，蜂鸣器优先报高温。按玄武板 **KEY0（PE4）** 约 0.1 秒可静音，灯和文字保留，末行显示“静”或 M。新增异常会恢复声音。CT107D 矩阵键盘仍负责密码和菜单。通信离线时清除报警和计时，显示 OFFLINE LOCKED，重连后重新判断。
+
+[app_config.h](STM32_Master/App/app_config.h) 的 TEMP_HIGH_X10 和 TEMP_CLEAR_X10 以 0.1 ℃ 为单位，修改后重新编译主控。判断依据是[从机有效位](CT107D_Slave/Services/sensor_service.c)。无回波也可能是前方没有目标。当前从机会将 0 Hz 视为有效测量，ADC 的 0 和 255 也有效，系统无法仅凭这些数值诊断断线。
+
+**实板验证**　让超声波探头前方无遮挡且无回波，观察 5 秒后 LED0 和首页提示，再放回反射板验证恢复。用手捂热温度探头或临时调低测试阈值，观察 LED1、双鸣和降温恢复。静音后再触发另一项报警，确认重新鸣叫。蜂鸣器按 PB8 高电平驱动有源器件设计，若实际为无源器件，需改用音频方波驱动。
+
 ## 5　任务调度与双机协议
+
+[报警服务](STM32_Master/Services/alarm_service.c) 由 Access 在收到上报时执行。[报警任务](STM32_Master/App/app_alarm.c) 使用两种 FreeRTOS 同步机制。
+
+- **互斥量 alarm_lock** 保护报警位和静音标志。Access 更新报警，Alarm 确认静音，Display 读取副本。等待、刷屏和 GPIO 操作均在锁外执行。
+- **二值信号量 alarm_changed** 在报警位变化时唤醒 Alarm。多次通知可以合并，任务读取最新状态。正常或静音时阻塞等待，有声报警期间每 25 ms 更新节奏并检查按键。
+
 
 串口中断通过回调把字节送入 64 字节 FIFO，应用层封装 FreeRTOS 调用。接收任务复用 [组帧服务](STM32_Master/Services/protocol_service.c)，显示任务独占 LCD。只有 Access 修改门禁状态，显示与发送各自获得一份数据副本。
 
@@ -154,6 +175,7 @@ P3.4 用于 NE555，**不要按 S16–S19**。PCF8591 使用 P2.0/P2.1，LCD2 �
 | Receive | 5 | 取串口字节，间隔约 10 ms 超时清除半帧。校验通过的上报按顺序进入容量为 4 的队列。 |
 | Access | 4 | 有上报时立即处理，否则约每 10 ms 检查时间。生成应答和显示快照，两个输出队列各保留最新一项。 |
 | Transmit | 3 | 串口发送 7 字节应答，不等待屏幕刷新。 |
+| Alarm | 2 | 接收报警变化通知，控制两盏 LED 和蜂鸣器，检查 KEY0 静音。 |
 | Display | 1 | 消费状态快照，渲染 64 字节内容，更新变化的行。两次刷新之间至少等待约 25 ms。 |
 
 从机使用定时轮询。超声波约 300 ms 更新一次，温度、时钟、频率、ADC 约 1 秒更新一次。DS18B20 先读上次转换再启动下一次。传感器无效标志不会覆盖历史极值。继电器连续收到开锁请求约 5.1 秒后，本地保护会撤销输出，须等请求解除才能重新吸合。
@@ -200,7 +222,8 @@ cd stm32f103zet6_code_block
 | [门禁](tests/test.c) 和 [菜单](tests/menu.h) | 密码、锁定、菜单导航、历史极值、序号回卷及断线重连 |
 | [服务与协议](tests/test_services.c) | 使用模拟读数验证采样周期、无效标志、RTC 初始化、串口半帧与误码处理、继电器计时回卷和重新使能 |
 | [LCD 驱动](tests/test_lcd.c) | 模拟 GPIO，检查 ST7920 命令和数据位序、四行地址、无变化不重写和单行刷新 |
-| [行为回放](tests/replay.c) | 与重构前版本 b823e5d 比较 24000 个模拟步骤，每步取 64 字节显示和 7 字节应答。测试脚本校验整段输出的 SHA-256。 |
+| [报警测试](tests/test_alarm.c) | 独立超时、阈值回差、并发报警、离线恢复、静音与新报警、蜂鸣节奏和中英文末行。 |
+| [行为回放](tests/replay.c) | 与重构前版本 b823e5d 比较 24000 个模拟步骤，每步取报警叠加前的 64 字节显示和 7 字节应答。测试脚本校验整段输出的 SHA-256。 |
 | [HEX](tests/hex.py) | 检查记录、校验和、地址范围、复位入口及主控中断向量 |
 
 回放使用固定的 RTC 初值。实际编译的主控 HEX 包含编译时间，重新构建时二进制可能不同。软件测试不覆盖真实引脚电平、单总线和 LCD 的硬件时序，实板验证步骤见第 4 节。

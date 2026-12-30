@@ -6,6 +6,7 @@
 #define TWO(t, i) ((t[i] - '0') * 10 + t[i + 1] - '0')
 void access_task(void *arg) {
     Channels *q = arg;
+    AlarmMonitor monitor = {0};
     Session session = {0};
     u8 frame[SIZE], cmd[RESPONSE] = {0};
     TickType_t prev = xTaskGetTickCount();
@@ -22,6 +23,12 @@ void access_task(void *arg) {
         if (received) {
             reply(&session.snap, cmd);
             xQueueOverwrite(q->commands, cmd);
+        }
+        if (received || !session.snap.online) {
+            u8 previous = monitor.active;
+            u8 flags = alarm_update(&monitor, &session.snap, now);
+            if (previous != flags)
+                alarm_publish(q, flags);
         }
         xQueueOverwrite(q->screens, &session.snap);
     }

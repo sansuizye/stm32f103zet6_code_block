@@ -19,7 +19,7 @@ if __name__ == "__main__":
     binary = ROOT/"build"/("test.exe" if os.name == "nt" else "test")
     args = [os.environ.get("CC","gcc"), "-std=c99", "-Wall", "-Wextra", "-Werror"]
     args.extend("-I"+folder for folder in INCLUDES)
-    subprocess.run(args+["tests/test.c","tests/test_services.c","tests/test_lcd.c","STM32_Master/Drivers/drv_st7920.c"]+SOURCES+["-o",str(binary)],
+    subprocess.run(args+["tests/test.c","tests/test_alarm.c","tests/test_services.c","tests/test_lcd.c","STM32_Master/Drivers/drv_st7920.c"]+SOURCES+["-o",str(binary)],
                    check=True,cwd=ROOT)
     subprocess.run([str(binary)], check=True,cwd=ROOT)
     replay = binary.with_name("replay"+binary.suffix)

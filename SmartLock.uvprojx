@@ -465,6 +465,11 @@
               <FileType>5</FileType>
               <FilePath>STM32_Master\App\task_context.h</FilePath>
             </File>
+            <File>
+              <FileName>app_alarm.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>STM32_Master\App\app_alarm.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>
@@ -504,6 +509,16 @@
               <FileName>statistics.h</FileName>
               <FileType>5</FileType>
               <FilePath>STM32_Master\Services\statistics.h</FilePath>
+            </File>
+            <File>
+              <FileName>alarm_service.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>STM32_Master\Services\alarm_service.c</FilePath>
+            </File>
+            <File>
+              <FileName>alarm_service.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>STM32_Master\Services\alarm_service.h</FilePath>
             </File>
           </Files>
         </Group>
@@ -565,6 +580,16 @@
               <FileType>5</FileType>
               <FilePath>STM32_Master\UI\ui_text.h</FilePath>
             </File>
+            <File>
+              <FileName>ui_alarm.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>STM32_Master\UI\ui_alarm.c</FilePath>
+            </File>
+            <File>
+              <FileName>ui_alarm.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>STM32_Master\UI\ui_alarm.h</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>
@@ -604,6 +629,16 @@
               <FileName>bsp_uart.h</FileName>
               <FileType>5</FileType>
               <FilePath>STM32_Master\BSP\bsp_uart.h</FilePath>
+            </File>
+            <File>
+              <FileName>bsp_alarm.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>STM32_Master\BSP\bsp_alarm.c</FilePath>
+            </File>
+            <File>
+              <FileName>bsp_alarm.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>STM32_Master\BSP\bsp_alarm.h</FilePath>
             </File>
           </Files>
         </Group>
